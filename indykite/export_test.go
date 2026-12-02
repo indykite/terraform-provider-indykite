@@ -87,6 +87,21 @@ func CheckCharLength(minLen, maxLen int) func(any, string) ([]string, []error) {
 	return validateCharLength(minLen, maxLen)
 }
 
+// CheckAsWarning exposes warnOnly to tests.
+func CheckAsWarning(validate func(any, string) ([]string, []error)) func(any, string) ([]string, []error) {
+	return warnOnly(validate)
+}
+
+// CheckKafkaBroker exposes validateKafkaBroker to tests.
+func CheckKafkaBroker(i any, k string) ([]string, []error) {
+	return validateKafkaBroker(i, k)
+}
+
+// CheckServiceAccountJSON exposes validateServiceAccountJSON to tests.
+func CheckServiceAccountJSON(i any, k string) ([]string, []error) {
+	return validateServiceAccountJSON(i, k)
+}
+
 // CheckMapValueCharLength exposes validateMapValueCharLength to tests.
 func CheckMapValueCharLength(minLen, maxLen int) func(any, cty.Path) diag.Diagnostics {
 	return validateMapValueCharLength(minLen, maxLen)

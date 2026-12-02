@@ -16,6 +16,7 @@ package indykite
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
@@ -48,6 +49,7 @@ func resourceApplicationSpace() *schema.Resource {
 			updateTimeKey:         updateTimeSchema(),
 			deletionProtectionKey: deletionProtectionSchema(),
 			ikgStatusKey:          ikgStatusSchema(),
+			appSpaceErrorKey:      appSpaceErrorSchema(),
 			regionKey:             regionSchema(),
 			ikgSizeKey:            ikgSizeSchema(),
 			ikgSchemaVersionKey:   ikgSchemaVersionSchema(),
@@ -150,7 +152,13 @@ func resAppSpaceCreateContext(ctx context.Context, data *schema.ResourceData, me
 	return resAppSpaceReadAfterCreateContext(ctx, data, meta)
 }
 
-func getStatus(ctx context.Context, clientCtx *ClientContext, data *schema.ResourceData) (string, diag.Diagnostics) {
+// getStatus reads the application space into data and returns its IKG status, with the error the API
+// reports for it, if any. An empty status means the application space is not readable yet.
+func getStatus(
+	ctx context.Context,
+	clientCtx *ClientContext,
+	data *schema.ResourceData,
+) (string, *ApplicationSpaceError, diag.Diagnostics) {
 	var d diag.Diagnostics
 	ctx, cancel := context.WithTimeout(ctx, data.Timeout(schema.TimeoutRead))
 	defer cancel()
@@ -161,10 +169,10 @@ func getStatus(ctx context.Context, clientCtx *ClientContext, data *schema.Resou
 	if err != nil {
 		// If we get a 404, the resource might not be ready yet, return empty status to retry
 		if IsNotFoundError(err) {
-			return "", d // Return empty status without error to trigger retry
+			return "", nil, d // Return empty status without error to trigger retry
 		}
 		HasFailed(&d, err)
-		return "", d
+		return "", nil, d
 	}
 
 	data.SetId(resp.ID)
@@ -179,9 +187,24 @@ func getStatus(ctx context.Context, clientCtx *ClientContext, data *schema.Resou
 	setData(&d, data, ikgSchemaVersionKey, resp.IKGSchemaVersion)
 	setData(&d, data, replicaRegionKey, resp.ReplicaRegion)
 	setData(&d, data, ikgStatusKey, resp.IKGStatus)
+	setData(&d, data, appSpaceErrorKey, flattenAppSpaceError(resp.Error))
 	setDBConnectionData(&d, data, resp.DBConnection)
 
-	return resp.IKGStatus, d
+	return resp.IKGStatus, resp.Error, d
+}
+
+// appSpaceSetupFailed builds the error for an application space whose IKG failed to be set up.
+func appSpaceSetupFailed(apsErr *ApplicationSpaceError) diag.Diagnostic {
+	reason := "The API did not report a reason."
+	if apsErr != nil && apsErr.Message != "" {
+		reason = fmt.Sprintf("%s (error code %d)", apsErr.Message, apsErr.Code)
+	}
+	return diag.Diagnostic{
+		Severity: diag.Error,
+		Summary:  "Application space setup failed",
+		Detail: reason + "\n\nThe application space was created, but its Identity Knowledge Graph " +
+			"is in the FAILED state and will not become active.",
+	}
 }
 
 func waitForActive(ctx context.Context, clientCtx *ClientContext, data *schema.ResourceData) diag.Diagnostics {
@@ -190,6 +213,8 @@ func waitForActive(ctx context.Context, clientCtx *ClientContext, data *schema.R
 		"APP_SPACE_IKG_STATUS_STATUS_ACTIVE": true,
 		"ACTIVE":                             true,
 	}
+	// A failed status is final, so there is no point in waiting for the timeout.
+	const failedStatus = "FAILED"
 
 	intervals := []time.Duration{
 		0, // immediate
@@ -217,9 +242,12 @@ func waitForActive(ctx context.Context, clientCtx *ClientContext, data *schema.R
 		}
 
 		// do the check
-		status, d := getStatus(ctx, clientCtx, data)
+		status, apsErr, d := getStatus(ctx, clientCtx, data)
 		if len(d) > 0 {
 			return d
+		}
+		if status == failedStatus {
+			return diag.Diagnostics{appSpaceSetupFailed(apsErr)}
 		}
 		if activeStatuses[status] {
 			return d
@@ -255,6 +283,7 @@ func resAppSpaceReadContext(ctx context.Context, data *schema.ResourceData, meta
 	setData(&d, data, ikgSizeKey, resp.IKGSize)
 	setData(&d, data, ikgSchemaVersionKey, resp.IKGSchemaVersion)
 	setData(&d, data, replicaRegionKey, resp.ReplicaRegion)
+	setData(&d, data, appSpaceErrorKey, flattenAppSpaceError(resp.Error))
 	setDBConnectionData(&d, data, resp.DBConnection)
 
 	return d

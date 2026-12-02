@@ -831,6 +831,165 @@ var _ = Describe("Resource Application Space", func() {
 			},
 		})
 	})
+
+	It("Test a failed IKG setup stops the wait and reports the API error", func() {
+		var (
+			mu      sync.Mutex
+			project map[string]any
+		)
+		mockServer = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			defer GinkgoRecover()
+			mu.Lock()
+			defer mu.Unlock()
+			switch {
+			case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/projects"):
+				var body map[string]any
+				Expect(json.NewDecoder(r.Body).Decode(&body)).To(Succeed())
+				project = maps.Clone(body)
+				project["id"] = appSpaceID
+				project["ikg_size"] = "2GB"
+				project["ikg_status"] = "FAILED"
+				project["error"] = map[string]any{
+					"code":    4,
+					"message": "The specified database does not exist. Please create it first.",
+				}
+				project["create_time"] = "2026-10-19T08:00:00Z"
+				project["update_time"] = "2026-10-19T08:00:00Z"
+				w.WriteHeader(http.StatusCreated)
+				_ = json.NewEncoder(w).Encode(map[string]any{"id": appSpaceID})
+			case r.Method == http.MethodGet && project != nil:
+				w.WriteHeader(http.StatusOK)
+				_ = json.NewEncoder(w).Encode(project)
+			case r.Method == http.MethodDelete:
+				project = nil
+				w.WriteHeader(http.StatusOK)
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
+		}))
+
+		cfgFunc := provider.ConfigureContextFunc
+		provider.ConfigureContextFunc = func(ctx context.Context, data *schema.ResourceData) (any, diag.Diagnostics) {
+			client := indykite.NewTestRestClient(mockServer.URL+"/configs/v1", mockServer.Client())
+			ctx = indykite.WithClient(ctx, client)
+			return cfgFunc(ctx, data)
+		}
+
+		started := time.Now()
+		resource.Test(GinkgoT(), resource.TestCase{
+			ProviderFactories: map[string]func() (*schema.Provider, error){
+				"indykite": func() (*schema.Provider, error) { return provider, nil },
+			},
+			Steps: []resource.TestStep{
+				{
+					Config: `resource "indykite_application_space" "development" {
+						customer_id = "` + customerID + `"
+						name = "setup-failed"
+						region = "us-east1"
+						deletion_protection = false
+					}`,
+					ExpectError: regexp.MustCompile(
+						`(?s)Application space setup failed.*The specified database does not exist\.` +
+							`\s+Please\s+create\s+it\s+first\.\s+\(error\s+code\s+4\)`),
+				},
+			},
+		})
+		// The status never becomes active, so a wait that had not stopped on the failed status would
+		// run until the create timeout of 20 minutes.
+		Expect(time.Since(started)).To(BeNumerically("<", time.Minute))
+	})
+
+	It("Test the error reported by the API is exposed without changing the plan", func() {
+		var (
+			mu      sync.Mutex
+			project map[string]any
+		)
+		mockServer = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			defer GinkgoRecover()
+			mu.Lock()
+			defer mu.Unlock()
+			switch {
+			case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/projects"):
+				var body map[string]any
+				Expect(json.NewDecoder(r.Body).Decode(&body)).To(Succeed())
+				project = maps.Clone(body)
+				project["id"] = appSpaceID
+				project["ikg_size"] = "2GB"
+				project["ikg_status"] = "ACTIVE"
+				project["create_time"] = "2026-10-19T08:00:00Z"
+				project["update_time"] = "2026-10-19T08:00:00Z"
+				w.WriteHeader(http.StatusCreated)
+				_ = json.NewEncoder(w).Encode(map[string]any{"id": appSpaceID})
+			case r.Method == http.MethodGet && project != nil:
+				w.WriteHeader(http.StatusOK)
+				_ = json.NewEncoder(w).Encode(project)
+			case r.Method == http.MethodDelete:
+				project = nil
+				w.WriteHeader(http.StatusOK)
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
+		}))
+
+		cfgFunc := provider.ConfigureContextFunc
+		provider.ConfigureContextFunc = func(ctx context.Context, data *schema.ResourceData) (any, diag.Diagnostics) {
+			client := indykite.NewTestRestClient(mockServer.URL+"/configs/v1", mockServer.Client())
+			ctx = indykite.WithClient(ctx, client)
+			return cfgFunc(ctx, data)
+		}
+
+		config := `resource "indykite_application_space" "development" {
+			customer_id = "` + customerID + `"
+			name = "update-error"
+			region = "us-east1"
+			deletion_protection = false
+		}`
+		setProjectError := func(apsErr map[string]any) func() {
+			return func() {
+				mu.Lock()
+				defer mu.Unlock()
+				if apsErr == nil {
+					delete(project, "error")
+					return
+				}
+				project["error"] = apsErr
+			}
+		}
+
+		resource.Test(GinkgoT(), resource.TestCase{
+			ProviderFactories: map[string]func() (*schema.Provider, error){
+				"indykite": func() (*schema.Provider, error) { return provider, nil },
+			},
+			Steps: []resource.TestStep{
+				{
+					// No error: the attribute is an empty list.
+					Config: config,
+					Check:  resource.TestCheckResourceAttr(resourceName, "error.#", "0"),
+				},
+				{
+					// The API starts to report an error while the IKG stays active. It is read into
+					// the state, and the same configuration still plans cleanly.
+					PreConfig: setProjectError(map[string]any{
+						"code":    2,
+						"message": "Unable to connect to your database.",
+					}),
+					Config: config,
+					Check: resource.ComposeTestCheckFunc(
+						resource.TestCheckResourceAttr(resourceName, "error.#", "1"),
+						resource.TestCheckResourceAttr(resourceName, "error.0.code", "2"),
+						resource.TestCheckResourceAttr(resourceName, "error.0.message",
+							"Unable to connect to your database."),
+					),
+				},
+				{
+					// The API stops reporting the error: the attribute is empty again.
+					PreConfig: setProjectError(nil),
+					Config:    config,
+					Check:     resource.TestCheckResourceAttr(resourceName, "error.#", "0"),
+				},
+			},
+		})
+	})
 })
 
 func testAppSpaceResourceDataExists(n string) resource.TestCheckFunc {

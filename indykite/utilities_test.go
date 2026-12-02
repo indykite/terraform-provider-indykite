@@ -160,6 +160,157 @@ var _ = Describe("Utilities", func() {
 		Entry("Not a string", 22, Equal("expected type of audience to be string")),
 	)
 
+	Describe("CheckAsWarning", func() {
+		It("turns the errors of a validation into warnings", func() {
+			warns, errs := indykite.CheckAsWarning(indykite.CheckKafkaBroker)("kafka.example.com", "brokers.0")
+			Expect(errs).To(BeEmpty())
+			Expect(warns).To(ConsistOf("expected brokers.0 to be host:port; the API may reject this value"))
+		})
+
+		It("reports nothing for a valid value", func() {
+			warns, errs := indykite.CheckAsWarning(indykite.CheckKafkaBroker)("kafka.example.com:9092", "brokers.0")
+			Expect(errs).To(BeEmpty())
+			Expect(warns).To(BeEmpty())
+		})
+	})
+
+	// These checks follow rules the API applies. They are warnings, so a value that fails one is
+	// reported at plan time and still sent to the API.
+	DescribeTable("Checks that only warn",
+		func(resourceName string, path []string, value any, expectedWarning OmegaMatcher) {
+			res := indykite.Provider().ResourcesMap[resourceName]
+			Expect(res).NotTo(BeNil())
+			attr := res.Schema[path[0]]
+			for _, key := range path[1:] {
+				nested, ok := attr.Elem.(*schema.Resource)
+				Expect(ok).To(BeTrue(), "%s is not a block", key)
+				attr = nested.Schema[key]
+			}
+			Expect(attr).NotTo(BeNil())
+			if item, ok := attr.Elem.(*schema.Schema); ok {
+				attr = item // a list of strings is validated per item
+			}
+
+			warns, errs := attr.ValidateFunc(value, path[len(path)-1])
+			Expect(errs).To(BeEmpty())
+			Expect(warns).To(ConsistOf(expectedWarning))
+		},
+		Entry("Kafka broker with a scheme prefix",
+			"indykite_event_sink", []string{"providers", "kafka", "brokers"},
+			"kafka://kafka.example.com:9092",
+			Equal("expected brokers to be host:port without a scheme prefix; the API may reject this value")),
+		Entry("Azure Event Grid endpoint over http",
+			"indykite_event_sink", []string{"providers", "azure_event_grid", "topic_endpoint"},
+			"http://my-topic.eventgrid.azure.net/api/events",
+			And(ContainSubstring(`schema of: "https"`), HaveSuffix("; the API may reject this value"))),
+		Entry("Pub/Sub project ID in upper case",
+			"indykite_event_sink", []string{"providers", "pubsub", "project_id"},
+			"My-GCP-Project",
+			And(ContainSubstring("must start with a lowercase letter"),
+				HaveSuffix("; the API may reject this value"))),
+		Entry("Pub/Sub credentials that are not a service account key",
+			"indykite_event_sink", []string{"providers", "pubsub", "credentials_json"},
+			`{"type":"authorized_user"}`,
+			Equal(`expected credentials_json to have the field "project_id"; the API may reject this value`)),
+		Entry("Resolver response selector without a leading dot",
+			"indykite_external_data_resolver", []string{"response_selector"},
+			"data.items",
+			And(ContainSubstring("must start with a dot"), HaveSuffix("; the API may reject this value"))),
+	)
+
+	// The checks that existed before stay errors.
+	DescribeTable("Checks that still fail the plan",
+		func(resourceName string, path []string, value any) {
+			res := indykite.Provider().ResourcesMap[resourceName]
+			attr := res.Schema[path[0]]
+			for _, key := range path[1:] {
+				attr = attr.Elem.(*schema.Resource).Schema[key]
+			}
+			if item, ok := attr.Elem.(*schema.Schema); ok {
+				attr = item
+			}
+			_, errs := attr.ValidateFunc(value, path[len(path)-1])
+			Expect(errs).NotTo(BeEmpty())
+		},
+		Entry("Kafka broker shorter than 8 characters",
+			"indykite_event_sink", []string{"providers", "kafka", "brokers"}, "k:9092"),
+		Entry("Empty Azure Event Grid endpoint",
+			"indykite_event_sink", []string{"providers", "azure_event_grid", "topic_endpoint"}, ""),
+		Entry("Pub/Sub project ID shorter than 6 characters",
+			"indykite_event_sink", []string{"providers", "pubsub", "project_id"}, "abc"),
+		Entry("Empty Pub/Sub credentials",
+			"indykite_event_sink", []string{"providers", "pubsub", "credentials_json"}, ""),
+		Entry("Empty resolver response selector",
+			"indykite_external_data_resolver", []string{"response_selector"}, ""),
+	)
+
+	DescribeTable("CheckKafkaBroker",
+		func(input any, expectedErr OmegaMatcher) {
+			_, errs := indykite.CheckKafkaBroker(input, "brokers.0")
+			if expectedErr == nil {
+				Expect(errs).To(BeEmpty())
+				return
+			}
+			Expect(errs).To(ConsistOf(MatchError(expectedErr)))
+		},
+		Entry("Host name and port", "kafka.example.com:9092", nil),
+		Entry("Short host name", "kafka-01:9092", nil),
+		Entry("IPv4 address and port", "203.0.113.10:9092", nil),
+		Entry("Lowest port", "kafka.example.com:1", nil),
+		Entry("Highest port", "kafka.example.com:65535", nil),
+		Entry("Scheme prefix", "kafka://kafka.example.com:9092",
+			Equal("expected brokers.0 to be host:port without a scheme prefix")),
+		Entry("Scheme prefix with credentials is not echoed", "kafka://user:secret@kafka.example.com:9092",
+			Equal("expected brokers.0 to be host:port without a scheme prefix")),
+		Entry("Missing port", "kafka.example.com", Equal("expected brokers.0 to be host:port")),
+		Entry("Empty port", "kafka.example.com:", Equal("expected brokers.0 to be host:port")),
+		Entry("Empty host", ":9092", Equal("expected brokers.0 to be host:port")),
+		Entry("Port zero", "kafka.example.com:0", Equal("expected brokers.0 to be host:port")),
+		Entry("Port is not a number", "kafka.example.com:port", Equal("expected brokers.0 to be host:port")),
+		Entry("Host with a path", "kafka.example.com:9092/topic", Equal("expected brokers.0 to be host:port")),
+		Entry("Host with an underscore", "kafka_01.example.com:9092",
+			Equal("expected brokers.0 to be host:port")),
+		Entry("Port above the range", "kafka.example.com:65536",
+			Equal("expected port of brokers.0 to be between 1 and 65535, got 65536")),
+		Entry("Not a string", 22, Equal("expected type of brokers.0 to be string")),
+	)
+
+	DescribeTable("CheckServiceAccountJSON",
+		func(input any, expectedErr OmegaMatcher) {
+			_, errs := indykite.CheckServiceAccountJSON(input, "credentials_json")
+			if expectedErr == nil {
+				Expect(errs).To(BeEmpty())
+				return
+			}
+			Expect(errs).To(ConsistOf(MatchError(expectedErr)))
+		},
+		Entry("Valid service account key",
+			`{"type":"service_account","project_id":"my-gcp-project","private_key_id":"key-id","private_key":"key"}`,
+			nil),
+		Entry("Empty is left to the length validation", "", nil),
+		Entry("Not JSON", "not-json", Equal("expected credentials_json to be a valid JSON object")),
+		Entry("JSON null", "null", Equal("expected credentials_json to be a valid JSON object")),
+		Entry("JSON array", `["service_account"]`, Equal("expected credentials_json to be a valid JSON object")),
+		Entry("Type key in another case",
+			`{"type":"service_account","Type":"x","project_id":"p","private_key_id":"i","private_key":"k"}`,
+			Equal(`expected field "type" of credentials_json to be written in lower case`)),
+		Entry("Missing type", `{"project_id":"p","private_key_id":"i","private_key":"k"}`,
+			Equal(`expected credentials_json to have the field "type"`)),
+		Entry("Missing project_id", `{"type":"service_account","private_key_id":"i","private_key":"k"}`,
+			Equal(`expected credentials_json to have the field "project_id"`)),
+		Entry("Missing private_key_id", `{"type":"service_account","project_id":"p","private_key":"k"}`,
+			Equal(`expected credentials_json to have the field "private_key_id"`)),
+		Entry("Missing private_key", `{"type":"service_account","project_id":"p","private_key_id":"i"}`,
+			Equal(`expected credentials_json to have the field "private_key"`)),
+		Entry("Other credential type",
+			`{"type":"authorized_user","project_id":"p","private_key_id":"i","private_key":"k"}`,
+			Equal(`expected field "type" of credentials_json to be "service_account"`)),
+		Entry("Type is not a string",
+			`{"type":1,"project_id":"p","private_key_id":"i","private_key":"k"}`,
+			Equal(`expected field "type" of credentials_json to be "service_account"`)),
+		Entry("Not a string", 22, Equal("expected type of credentials_json to be string")),
+	)
+
 	DescribeTable("CheckMapValueCharLength",
 		func(input any, expectedSummary string) {
 			path := cty.GetAttrPath("claims_mapping")

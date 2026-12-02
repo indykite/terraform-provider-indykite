@@ -16,12 +16,14 @@ package indykite
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"reflect"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -34,6 +36,9 @@ import (
 
 var (
 	nameCheck = regexp.MustCompile(`^[a-z]+[-a-z0-9]*[a-z0-9]+$`)
+
+	// kafkaBrokerRegex matches a broker written as host:port and captures the port.
+	kafkaBrokerRegex = regexp.MustCompile(`^[a-zA-Z0-9](?:[a-zA-Z0-9.-]*[a-zA-Z0-9])?:([1-9][0-9]{0,4})$`)
 
 	// TODO improve the regexp pattern.
 	emailRegex = regexp.MustCompile("^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$") //nolint:lll
@@ -114,6 +119,73 @@ func validateMinCharLength(minLen int) func(any, string) ([]string, []error) {
 		}
 		return nil, nil
 	}
+}
+
+// warnOnly turns the errors of a validation into warnings. The value is then reported at plan time
+// and still sent to the API, so a configuration that the API accepts keeps working.
+func warnOnly(validate func(any, string) ([]string, []error)) func(any, string) ([]string, []error) {
+	return func(i any, k string) ([]string, []error) {
+		warns, errs := validate(i, k)
+		for _, err := range errs {
+			warns = append(warns, err.Error()+"; the API may reject this value")
+		}
+		return warns, nil
+	}
+}
+
+// validateKafkaBroker checks that a string is a Kafka broker written as host:port, with no scheme
+// prefix and a port between 1 and 65535. The value is not part of an error, because a broker
+// written by mistake as a URL may carry credentials.
+func validateKafkaBroker(i any, k string) ([]string, []error) {
+	v, ok := i.(string)
+	if !ok {
+		return nil, []error{fmt.Errorf("expected type of %s to be string", k)}
+	}
+	if strings.Contains(v, "://") {
+		return nil, []error{fmt.Errorf("expected %s to be host:port without a scheme prefix", k)}
+	}
+	match := kafkaBrokerRegex.FindStringSubmatch(v)
+	if match == nil {
+		return nil, []error{fmt.Errorf("expected %s to be host:port", k)}
+	}
+	// The pattern allows up to five digits, so the conversion cannot fail.
+	if port, _ := strconv.Atoi(match[1]); port > 65535 {
+		return nil, []error{fmt.Errorf("expected port of %s to be between 1 and 65535, got %d", k, port)}
+	}
+	return nil, nil
+}
+
+// validateServiceAccountJSON checks that a string is the JSON key of a Google Cloud service account:
+// a JSON object whose "type" is "service_account" and which has the fields "project_id",
+// "private_key_id" and "private_key". The value is a secret, so it is never part of an error.
+func validateServiceAccountJSON(i any, k string) ([]string, []error) {
+	v, ok := i.(string)
+	if !ok {
+		return nil, []error{fmt.Errorf("expected type of %s to be string", k)}
+	}
+	if v == "" {
+		// An empty value is reported by the length validation.
+		return nil, nil
+	}
+
+	var creds map[string]any
+	if err := json.Unmarshal([]byte(v), &creds); err != nil || creds == nil {
+		return nil, []error{fmt.Errorf("expected %s to be a valid JSON object", k)}
+	}
+	for key := range creds {
+		if key != "type" && strings.EqualFold(key, "type") {
+			return nil, []error{fmt.Errorf(`expected field "type" of %s to be written in lower case`, k)}
+		}
+	}
+	for _, field := range []string{"type", "project_id", "private_key_id", "private_key"} {
+		if _, exists := creds[field]; !exists {
+			return nil, []error{fmt.Errorf("expected %s to have the field %q", k, field)}
+		}
+	}
+	if typeVal, isString := creds["type"].(string); !isString || typeVal != "service_account" {
+		return nil, []error{fmt.Errorf(`expected field "type" of %s to be "service_account"`, k)}
+	}
+	return nil, nil
 }
 
 // validateMapValueCharLength checks that every value of a string map has between minLen and maxLen

@@ -279,6 +279,8 @@ resource "indykite_event_sink" "minimal_kafka" {
   providers {
     provider_name = "kafka-main"
     kafka {
+      # Each broker is written as host:port, with no scheme prefix such as kafka://,
+      # and a port between 1 and 65535. Brokers must be unique.
       brokers  = ["kafka.example.com:9092"]
       topic    = "indykite-events"
       username = "kafka-user"
@@ -328,6 +330,7 @@ resource "indykite_event_sink" "azure_grid" {
   providers {
     provider_name = "azure-grid-prod"
     azure_event_grid {
+      # The topic endpoint must be an https URL.
       topic_endpoint = "https://my-topic.eventgrid.azure.net/api/events"
       access_key     = var.azure_grid_access_key
     }
@@ -341,6 +344,18 @@ resource "indykite_event_sink" "azure_grid" {
 }
 
 # Example: Google Cloud Pub/Sub sink
+# project_id is the ID of the Google Cloud project, 6 to 30 characters: lowercase letters,
+# digits and hyphens, starting with a letter and ending with a letter or digit.
+# credentials_json is the JSON key of a service account, for example the content of the key
+# file downloaded from Google Cloud. It must have "type": "service_account" and the fields
+# "project_id", "private_key_id" and "private_key":
+#   {
+#     "type": "service_account",
+#     "project_id": "my-gcp-project",
+#     "private_key_id": "<key-id>",
+#     "private_key": "<private-key-in-pem-format>",
+#     "client_email": "event-sink@my-gcp-project.iam.gserviceaccount.com"
+#   }
 resource "indykite_event_sink" "gcp_pubsub" {
   name         = "gcp-pubsub-sink"
   display_name = "GCP Pub/Sub Sink"
@@ -431,7 +446,12 @@ resource "indykite_event_sink" "multi_route" {
 }
 
 # Note: The project_id parameter accepts an Application Space ID. location is deprecated, use project_id instead.
-# You must define at least one provider (kafka, azure_event_grid, or azure_service_bus).
+# You must define at least one provider (kafka, azure_event_grid, azure_service_bus, or pubsub).
+# Kafka brokers are written as host:port, the Azure Event Grid topic endpoint must be https, and
+# Pub/Sub credentials_json must be a service account key. A value that does not follow these
+# rules is reported as a warning at plan time, and the API may reject it at apply time.
+# A broker or endpoint written as a loopback address is refused. One written as a private address
+# is refused, unless the deployment allows its range.
 # You must define at least one route that references a provider_id.
 # The event sink will automatically populate app_space_id and customer_id as computed fields.
 # Use lifecycle.create_before_destroy = true to avoid downtime during updates.
@@ -483,7 +503,7 @@ Optional:
 Required:
 
 - `access_key` (String, Sensitive)
-- `topic_endpoint` (String)
+- `topic_endpoint` (String) URL of the Azure Event Grid topic endpoint. Must be an https URL, because the access key is sent with each request.
 
 Optional:
 
@@ -516,7 +536,7 @@ Read-Only:
 
 Required:
 
-- `brokers` (List of String) Brokers specify Kafka destinations to connect to, each at least 8 characters.
+- `brokers` (List of String) Brokers specify Kafka destinations to connect to. Each is written as `host:port` with no scheme prefix, has at least 8 characters and a port between 1 and 65535. Brokers must be unique.
 - `topic` (String)
 
 Optional:
@@ -537,8 +557,8 @@ Read-Only:
 
 Required:
 
-- `credentials_json` (String, Sensitive)
-- `project_id` (String)
+- `credentials_json` (String, Sensitive) JSON key of the Google Cloud service account used to publish. Its `type` must be `service_account` and it must have the fields `project_id`, `private_key_id` and `private_key`.
+- `project_id` (String) ID of the Google Cloud project that owns the topic, 6 to 30 characters: lowercase letters, digits and hyphens, starting with a letter and ending with a letter or digit.
 - `topic_name` (String)
 
 Optional:

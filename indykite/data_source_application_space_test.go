@@ -325,6 +325,94 @@ var _ = Describe("DataSource Application Space", func() {
 			},
 		})
 	})
+
+	It("Test the error reported by the API is exposed", func() {
+		failed := indykite.ApplicationSpaceResponse{
+			ID:         appSpaceID,
+			CustomerID: customerID,
+			Name:       "acme",
+			Region:     "us-east1",
+			IKGSize:    "4GB",
+			IKGStatus:  "FAILED",
+			Error: &indykite.ApplicationSpaceError{
+				Code:    3,
+				Message: "This database is already linked to another project.",
+			},
+		}
+		healthy := indykite.ApplicationSpaceResponse{
+			ID:         sampleID,
+			CustomerID: customerID,
+			Name:       "wonka",
+			Region:     "europe-west1",
+			IKGSize:    "8GB",
+			IKGStatus:  "ACTIVE",
+		}
+
+		mockServer = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/projects/"+appSpaceID):
+				w.WriteHeader(http.StatusOK)
+				_ = json.NewEncoder(w).Encode(failed)
+			case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/projects/"+sampleID):
+				w.WriteHeader(http.StatusOK)
+				_ = json.NewEncoder(w).Encode(healthy)
+			case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/projects"):
+				w.WriteHeader(http.StatusOK)
+				_ = json.NewEncoder(w).Encode(indykite.ListResponse[indykite.ApplicationSpaceResponse]{
+					Data: []indykite.ApplicationSpaceResponse{failed, healthy},
+				})
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
+		}))
+
+		cfgFunc := provider.ConfigureContextFunc
+		provider.ConfigureContextFunc = func(ctx context.Context, data *schema.ResourceData) (any, diag.Diagnostics) {
+			client := indykite.NewTestRestClient(mockServer.URL+"/configs/v1", mockServer.Client())
+			ctx = indykite.WithClient(ctx, client)
+			return cfgFunc(ctx, data)
+		}
+
+		const listName = "data.indykite_application_spaces.development"
+		resource.Test(GinkgoT(), resource.TestCase{
+			ProviderFactories: map[string]func() (*schema.Provider, error){
+				"indykite": func() (*schema.Provider, error) { return provider, nil },
+			},
+			Steps: []resource.TestStep{
+				{
+					Config: `data "indykite_application_space" "development" {
+						app_space_id = "` + appSpaceID + `"
+					}`,
+					Check: resource.ComposeTestCheckFunc(
+						resource.TestCheckResourceAttr(resourceName, "error.#", "1"),
+						resource.TestCheckResourceAttr(resourceName, "error.0.code", "3"),
+						resource.TestCheckResourceAttr(resourceName, "error.0.message",
+							"This database is already linked to another project."),
+					),
+				},
+				{
+					Config: `data "indykite_application_space" "development" {
+						app_space_id = "` + sampleID + `"
+					}`,
+					Check: resource.TestCheckResourceAttr(resourceName, "error.#", "0"),
+				},
+				{
+					Config: `data "indykite_application_spaces" "development" {
+						customer_id = "` + customerID + `"
+						filter = ["acme", "wonka"]
+					}`,
+					Check: resource.ComposeTestCheckFunc(
+						resource.TestCheckResourceAttr(listName, "app_spaces.#", "2"),
+						resource.TestCheckResourceAttr(listName, "app_spaces.0.error.#", "1"),
+						resource.TestCheckResourceAttr(listName, "app_spaces.0.error.0.code", "3"),
+						resource.TestCheckResourceAttr(listName, "app_spaces.0.error.0.message",
+							"This database is already linked to another project."),
+						resource.TestCheckResourceAttr(listName, "app_spaces.1.error.#", "0"),
+					),
+				},
+			},
+		})
+	})
 })
 
 func testAppSpaceDataExists(
@@ -353,6 +441,7 @@ func testAppSpaceDataExists(
 			"ikg_size":           Equal(data.IKGSize),
 			"ikg_schema_version": Equal(data.IKGSchemaVersion),
 			"replica_region":     Equal(data.ReplicaRegion),
+			"error.#":            Equal("0"),
 		}
 
 		// Add db_connection checks based on whether it exists in the response
@@ -415,6 +504,7 @@ func testAppSpaceListDataExists(n string, data ...indykite.ApplicationSpaceRespo
 			keys[k+"ikg_size"] = Equal(d.IKGSize)
 			keys[k+"ikg_schema_version"] = Equal(d.IKGSchemaVersion)
 			keys[k+"replica_region"] = Equal(d.ReplicaRegion)
+			keys[k+"error.#"] = Equal("0")
 			// Note: db_connection is intentionally omitted from list view for security
 		}
 

@@ -45,6 +45,7 @@ func dataSourceAppSpace() *schema.Resource {
 			ikgSchemaVersionKey: ikgSchemaVersionComputedSchema(),
 			replicaRegionKey:    setComputed(replicaRegionSchema()),
 			dbConnectionKey:     dbConnectionComputedSchema(),
+			appSpaceErrorKey:    appSpaceErrorSchema(),
 		},
 		Timeouts: defaultDataTimeouts(),
 	}
@@ -70,6 +71,7 @@ func dataSourceAppSpaceList() *schema.Resource {
 						ikgSizeKey:          ikgSizeComputedSchema(),
 						ikgSchemaVersionKey: ikgSchemaVersionComputedSchema(),
 						replicaRegionKey:    setComputed(replicaRegionSchema()),
+						appSpaceErrorKey:    appSpaceErrorSchema(),
 						// Note: db_connection is intentionally omitted from list view for security
 						// Users should query individual app spaces to get db connection details
 					},
@@ -136,6 +138,7 @@ func dataAppSpaceFlatten(data *schema.ResourceData, resp *ApplicationSpaceRespon
 	setData(&d, data, ikgSizeKey, resp.IKGSize)
 	setData(&d, data, ikgSchemaVersionKey, resp.IKGSchemaVersion)
 	setData(&d, data, replicaRegionKey, resp.ReplicaRegion)
+	setData(&d, data, appSpaceErrorKey, flattenAppSpaceError(resp.Error))
 	setDBConnectionData(&d, data, resp.DBConnection)
 	return d
 }
@@ -187,6 +190,7 @@ func dataAppSpaceListContext(ctx context.Context, data *schema.ResourceData, met
 			ikgSizeKey:          appSpace.IKGSize,
 			ikgSchemaVersionKey: appSpace.IKGSchemaVersion,
 			replicaRegionKey:    appSpace.ReplicaRegion,
+			appSpaceErrorKey:    flattenAppSpaceError(appSpace.Error),
 			// db_connection intentionally omitted from list view for security
 		})
 	}

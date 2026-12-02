@@ -139,7 +139,24 @@ resource "indykite_external_data_resolver" "post_complex" {
   response_selector = ".data.items"
 }
 
+# Example 6: Resolver that returns the whole response
+# response_selector is a JSON query and must start with a dot. A single dot selects the whole response body.
+resource "indykite_external_data_resolver" "whole_response" {
+  name              = "whole-response-resolver"
+  display_name      = "Whole Response Resolver"
+  description       = "Resolver that returns the whole response body"
+  project_id        = indykite_application_space.my_space.id
+  url               = "https://api.example.com/status"
+  method            = "GET"
+  request_type      = "json"
+  response_type     = "json"
+  response_selector = "."
+}
+
 # Note: The project_id parameter accepts an Application Space ID. location is deprecated, use project_id instead.
-# method can be either "GET" or "POST".
+# url must be an https URL, unless the deployment allows plain http. A loopback address is refused.
+# A private address is refused, unless the deployment allows its range.
+# method can be "GET", "POST", "PUT" or "PATCH".
+# response_selector must start with a dot, for example "." or ".data.items".
 # request_type and response_type currently only support "json".
 # The resolver will automatically populate app_space_id and customer_id as computed fields.
