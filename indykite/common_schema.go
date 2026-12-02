@@ -40,6 +40,9 @@ const (
 	createdByKey          = "created_by"
 	updatedByKey          = "updated_by"
 	ikgStatusKey          = "ikg_status"
+	appSpaceErrorKey      = "error"
+	appSpaceErrorCodeKey  = "code"
+	appSpaceErrorMsgKey   = "message"
 	filterKey             = "filter"
 	regionKey             = "region"
 	apiPermissionsKey     = "api_permissions"
@@ -515,4 +518,47 @@ func ikgStatusSchema() *schema.Schema {
 		Computed:    true,
 		Description: "Status of the Identity Knowledge Graph",
 	}
+}
+
+func appSpaceErrorSchema() *schema.Schema {
+	return &schema.Schema{
+		Type:     schema.TypeList,
+		Computed: true,
+		Description: "Reason why the application space failed to be set up or updated, as reported by the API. " +
+			"Empty when there is no error. When the Identity Knowledge Graph is active, the last update " +
+			"failed and the application space still uses the previous database.",
+		Elem: &schema.Resource{
+			Schema: map[string]*schema.Schema{
+				appSpaceErrorCodeKey: {
+					Type:     schema.TypeInt,
+					Computed: true,
+					Description: "Code that identifies the error: " +
+						"`1` unable to finish the database setup, " +
+						"`2` unable to connect to the database, " +
+						"`3` the database is already linked to another application space, " +
+						"`4` the database does not exist, " +
+						"`5` the database does not meet the minimum requirements, " +
+						"`6` unable to create the database, " +
+						"`7` the database took too long to become ready.",
+				},
+				appSpaceErrorMsgKey: {
+					Type:        schema.TypeString,
+					Computed:    true,
+					Description: "Description of the error.",
+				},
+			},
+		},
+	}
+}
+
+// flattenAppSpaceError converts the error of an application space into the value of the error
+// attribute: an empty list when there is no error.
+func flattenAppSpaceError(apsErr *ApplicationSpaceError) []map[string]any {
+	if apsErr == nil {
+		return []map[string]any{}
+	}
+	return []map[string]any{{
+		appSpaceErrorCodeKey: apsErr.Code,
+		appSpaceErrorMsgKey:  apsErr.Message,
+	}}
 }

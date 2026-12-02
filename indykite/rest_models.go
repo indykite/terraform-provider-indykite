@@ -107,9 +107,19 @@ type ApplicationSpaceResponse struct {
 	ReplicaRegion    string        `json:"replica_region,omitempty"`
 	IKGStatus        string        `json:"ikg_status,omitempty"`
 	DBConnection     *DBConnection `json:"db_connection,omitempty"`
-	CreateTime       time.Time     `json:"create_time"`
-	UpdateTime       time.Time     `json:"update_time"`
-	Etag             string        `json:"etag,omitempty"`
+	// Error is set when the application space failed to be set up or updated, nil otherwise.
+	Error      *ApplicationSpaceError `json:"error,omitempty"`
+	CreateTime time.Time              `json:"create_time"`
+	UpdateTime time.Time              `json:"update_time"`
+	Etag       string                 `json:"etag,omitempty"`
+}
+
+// ApplicationSpaceError is the reason why an application space failed to be set up or updated.
+type ApplicationSpaceError struct {
+	// Message describes the error to the user.
+	Message string `json:"message"`
+	// Code identifies the error. A code never changes its meaning.
+	Code int `json:"code"`
 }
 
 // UpdateApplicationSpaceRequest represents the request to update an application space.

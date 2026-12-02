@@ -70,7 +70,9 @@ func resourceExternalDataResolver() *schema.Resource {
 					validation.StringIsNotEmpty,
 					validation.IsURLWithHTTPorHTTPS,
 				),
-				Description: "Full URL to endpoint that will be called",
+				Description: "Full URL to endpoint that will be called. It must be an https URL, unless the " +
+					"deployment allows plain http. A loopback address is refused. A private address is " +
+					"refused, unless the deployment allows its range.",
 			},
 			externalDataResolverMethodKey: {
 				Type:     schema.TypeString,
@@ -130,10 +132,14 @@ func resourceExternalDataResolver() *schema.Resource {
 				Description: "Response Type specify expected Content-Type header of response. If mismatch with real response, it will fail. Currently only `json` is supported",
 			},
 			externalDataResolverResponseSelectorKey: {
-				Type:         schema.TypeString,
-				Required:     true,
-				ValidateFunc: validation.StringLenBetween(1, 255),
-				Description:  "Selector to extract data from response. Should be in requested format based on Response Type.",
+				Type:     schema.TypeString,
+				Required: true,
+				ValidateFunc: validation.All(
+					validation.StringLenBetween(1, 255),
+					warnOnly(validation.StringMatch(regexp.MustCompile(`^\.`), "must start with a dot")),
+				),
+				Description: "Selector to extract data from response. Should be in requested format based on Response Type. " +
+					"For `json` it is a JSON query and must start with a dot, for example `.` or `.data.items`.",
 			},
 		},
 	}

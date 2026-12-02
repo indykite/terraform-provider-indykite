@@ -689,7 +689,12 @@ var _ = Describe("Resource EventSink", func() {
 							pubsub {
 								project_id = "my-gcp-project"
 								topic_name = "my-pubsub-topic"
-								credentials_json = "{\"type\":\"service_account\"}"
+								credentials_json = jsonencode({
+									type           = "service_account"
+									project_id     = "my-gcp-project"
+									private_key_id = "key-id"
+									private_key    = "key"
+								})
 								provider_display_name = "pubsub-display-name"
 							}
 						}

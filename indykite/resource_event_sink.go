@@ -190,12 +190,17 @@ func providerSchema() map[string]*schema.Schema {
 					brokersKey: {
 						Type: schema.TypeList,
 						Elem: &schema.Schema{
-							Type:         schema.TypeString,
-							ValidateFunc: validateMinCharLength(8),
+							Type: schema.TypeString,
+							ValidateFunc: validation.All(
+								validateMinCharLength(8),
+								warnOnly(validateKafkaBroker),
+							),
 						},
-						Required:    true,
-						MinItems:    1,
-						Description: "Brokers specify Kafka destinations to connect to, each at least 8 characters.",
+						Required: true,
+						MinItems: 1,
+						Description: "Brokers specify Kafka destinations to connect to. Each is written as " +
+							"`host:port` with no scheme prefix, has at least 8 characters and a port " +
+							"between 1 and 65535. Brokers must be unique.",
 					},
 					topicKey: {
 						Type:     schema.TypeString,
@@ -256,7 +261,10 @@ func providerSchema() map[string]*schema.Schema {
 						Required: true,
 						ValidateFunc: validation.All(
 							validation.StringLenBetween(1, 1024),
+							warnOnly(validation.IsURLWithHTTPS),
 						),
+						Description: "URL of the Azure Event Grid topic endpoint. Must be an https URL, " +
+							"because the access key is sent with each request.",
 					},
 					accessKey: {
 						Type:      schema.TypeString,
@@ -334,7 +342,13 @@ func providerSchema() map[string]*schema.Schema {
 						Required: true,
 						ValidateFunc: validation.All(
 							validation.StringLenBetween(6, 30),
+							warnOnly(validation.StringMatch(regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]$`),
+								"must start with a lowercase letter, contain only lowercase letters, "+
+									"digits and hyphens, and end with a lowercase letter or digit")),
 						),
+						Description: "ID of the Google Cloud project that owns the topic, 6 to 30 characters: " +
+							"lowercase letters, digits and hyphens, starting with a letter and " +
+							"ending with a letter or digit.",
 					},
 					topicNameKey: {
 						Type:     schema.TypeString,
@@ -349,7 +363,11 @@ func providerSchema() map[string]*schema.Schema {
 						Sensitive: true,
 						ValidateFunc: validation.All(
 							validation.StringLenBetween(1, 10240),
+							warnOnly(validateServiceAccountJSON),
 						),
+						Description: "JSON key of the Google Cloud service account used to publish. " +
+							"Its `type` must be `service_account` and it must have the fields " +
+							"`project_id`, `private_key_id` and `private_key`.",
 					},
 					providerDisplayKey: {
 						Type:     schema.TypeString,

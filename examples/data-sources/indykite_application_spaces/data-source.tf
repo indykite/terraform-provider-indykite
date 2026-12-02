@@ -36,3 +36,14 @@ data "indykite_application_spaces" "spaces_by_ref" {
 #     ]
 #   }
 # }
+
+# Example 3: Find the application spaces that report an error
+# Each application space has an error attribute. It is empty when there is no error, otherwise
+# it holds the code and the message of the reason why the setup or the last update failed.
+output "application_spaces_with_error" {
+  value = {
+    for space in data.indykite_application_spaces.spaces_by_customer_id.app_spaces :
+    space.name => one(space.error)
+    if length(space.error) > 0
+  }
+}

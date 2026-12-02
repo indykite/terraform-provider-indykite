@@ -95,3 +95,13 @@ resource "indykite_application_space" "appspace_with_composite_db" {
     alias_mapping     = "global=testdb1&east=testdb2&west=testdb3"
   }
 }
+
+# Example 7: Read the error reported for an application space
+# error is empty when there is no error. It holds a code and a message when the application
+# space failed to be set up, or when the last update failed, for example because the database
+# in db_connection could not be reached. In the second case the application space still uses
+# the previous database.
+output "appspace_with_db_error" {
+  # null when there is no error, otherwise an object with code and message.
+  value = one(indykite_application_space.appspace_with_db.error)
+}
