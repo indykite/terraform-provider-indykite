@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.52.0](https://github.com/indykite/terraform-provider-indykite/compare/v0.51.1...v0.52.0) (2026-12-02)
+
+
+### Features
+
+* modify projects, event sinks and data resolver configs ([e2fe145](https://github.com/indykite/terraform-provider-indykite/commit/e2fe1456c854de74e9be945dee2add65301632d2))
+
+
+### Miscellaneous Chores
+
+* **deps:** update all non-major dependencies ([d1c4fc8](https://github.com/indykite/terraform-provider-indykite/commit/d1c4fc829eb0a4c9a4779899d22fee9b694e93fe))
+* **deps:** update all non-major dependencies ([3ebf561](https://github.com/indykite/terraform-provider-indykite/commit/3ebf561a8dc55b5c1dc757943ba8053599b4617a))
+
 ## [0.51.1](https://github.com/indykite/terraform-provider-indykite/compare/v0.51.0...v0.51.1) (2026-11-16)
 
 
