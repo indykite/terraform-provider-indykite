@@ -21,13 +21,12 @@ data "indykite_customer" "customer" {
 }
 
 resource "indykite_application_space" "appspace" {
-  customer_id    = data.indykite_customer.customer.id
-  name           = local.app_space_name
-  display_name   = "Automation Terraform appspace ${time_static.example.unix}"
-  description    = "Application space for terraform pipeline"
-  region         = "us-east1"
-  ikg_size       = "4GB"
-  replica_region = "us-west1"
+  customer_id  = data.indykite_customer.customer.id
+  name         = local.app_space_name
+  display_name = "Automation Terraform appspace ${time_static.example.unix}"
+  description  = "Application space for terraform pipeline"
+  region       = "us-east1"
+  ikg_size     = "4GB"
   lifecycle {
     create_before_destroy = true
   }
@@ -41,7 +40,6 @@ resource "indykite_application_space" "appspace" {
 #   description    = "Application space for terraform pipeline"
 #   region         = "us-east1"
 #   ikg_size       = "4GB"
-#   replica_region = "us-west1"
 #   db_connection {
 #     url      = "neo4j+s://xxxxxxxx.databases.neo4j.io"
 #     username = "testuser"
@@ -1351,7 +1349,6 @@ resource "indykite_application_space" "appspace_cdc" {
   description         = "Application space for the CDC event sink of the terraform pipeline"
   region              = "us-east1"
   ikg_size            = "4GB"
-  replica_region      = "us-west1"
   deletion_protection = false
   lifecycle {
     create_before_destroy = true
