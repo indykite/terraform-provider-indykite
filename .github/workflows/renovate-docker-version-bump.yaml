@@ -2,9 +2,15 @@
 name: Renovate docker/infra version bump
 
 # Renovate (Mend-hosted app) cannot run 'postUpgradeTasks', so its PRs touching
-# docker/infra/ never bump docker/infra/{ci,full}/.version and fail the
-# 'check-infra-version' pre-commit check. This workflow runs the same bump
+# docker/infra/ or tests/ never bump docker/infra/{ci,full}/.version and fail
+# the 'check-infra-version' pre-commit check. This workflow runs the same bump
 # script on Renovate PRs and pushes the result back to the PR branch.
+#
+# Both paths are listed as triggers because check-version.sh bumps on either:
+# docker/infra/ changes minor-bump both version files, tests/ changes
+# patch-bump 'full' only. Scoping this to only one of them leaves the other
+# permanently failing with no way to self-heal, since Renovate can't push the
+# fix itself (see jarvis-integration-test#682, which hit exactly this gap).
 #
 # The push uses the ik-code-writer app token (not GITHUB_TOKEN) so that the new
 # commit triggers the PR checks again. ik-code-writer[bot] is listed in
@@ -20,6 +26,7 @@ on: # yamllint disable-line rule:truthy
       - master
     paths:
       - "docker/infra/**"
+      - "tests/**"
 
 permissions:
   contents: read
