@@ -13,7 +13,9 @@
 # (the commit, or the CI check) so the bump can be staged/committed.
 
 set -euo pipefail
-shopt -s inherit_errexit
+# inherit_errexit needs Bash 4.4+; macOS system Bash (3.2) doesn't have it and
+# this hook is 'language: system' (whatever bash is on PATH), so guard it.
+shopt -s inherit_errexit 2>/dev/null || true
 
 VERSION_FILE_FULL="docker/infra/full/.version"
 VERSION_FILE_CI="docker/infra/ci/.version"
@@ -25,13 +27,27 @@ VERSION_FILE_CI="docker/infra/ci/.version"
 # GH_CHECKOUT_FETCH_MASTER repo variable), then falls back to resolving
 # 'origin/master'/'master' by name for local pre-commit runs, and finally to
 # HEAD (i.e. per-commit behavior) if nothing else is available.
+#
+# When the caller explicitly told us the base (DOCKER_VERSION_BASE_SHA or
+# GITHUB_BASE_REF) but it can't be resolved, that's a fetch-depth/config bug,
+# not an absent base — fail loudly instead of silently falling back to HEAD,
+# which would make 'changed_since_base' compare HEAD to itself and silently
+# pass regardless of what the PR actually changed.
 base_ref() {
     local ref
-    if [[ -n "${DOCKER_VERSION_BASE_SHA:-}" ]] && git rev-parse --verify --quiet "${DOCKER_VERSION_BASE_SHA}^{commit}" >/dev/null 2>&1; then
-        git merge-base HEAD "${DOCKER_VERSION_BASE_SHA}" 2>/dev/null && return 0
+    if [[ -n "${DOCKER_VERSION_BASE_SHA:-}" ]]; then
+        if git rev-parse --verify --quiet "${DOCKER_VERSION_BASE_SHA}^{commit}" >/dev/null 2>&1; then
+            git merge-base HEAD "${DOCKER_VERSION_BASE_SHA}" 2>/dev/null && return 0
+        fi
+        echo "❌ DOCKER_VERSION_BASE_SHA=${DOCKER_VERSION_BASE_SHA} is not present locally — fetch more history before running this check." >&2
+        exit 1
     fi
-    if [[ -n "${GITHUB_BASE_REF:-}" ]] && git rev-parse --verify --quiet "origin/${GITHUB_BASE_REF}" >/dev/null 2>&1; then
-        git merge-base HEAD "origin/${GITHUB_BASE_REF}" 2>/dev/null && return 0
+    if [[ -n "${GITHUB_BASE_REF:-}" ]]; then
+        if git rev-parse --verify --quiet "origin/${GITHUB_BASE_REF}" >/dev/null 2>&1; then
+            git merge-base HEAD "origin/${GITHUB_BASE_REF}" 2>/dev/null && return 0
+        fi
+        echo "❌ origin/${GITHUB_BASE_REF} is not fetched locally — set the GH_CHECKOUT_FETCH_MASTER repo variable (or fetch-depth: 0) for this workflow." >&2
+        exit 1
     fi
     for ref in origin/master master; do
         if git rev-parse --verify --quiet "${ref}" >/dev/null 2>&1; then
@@ -43,14 +59,15 @@ base_ref() {
 
 BASE="$(base_ref)"
 
-# changed_since_base <pathspec>... — non-empty if <pathspec> differs anywhere
-# between BASE and what's about to be committed now (already-committed branch
-# changes plus whatever is currently staged).
+# changed_since_base <pathspec>... — non-empty if <pathspec> differs between
+# BASE and the index (the tree that's about to be committed: in CI the index
+# equals HEAD since nothing is ever staged there; locally it reflects whatever
+# is currently staged). Diffing BASE against the index directly, rather than
+# unioning a BASE..HEAD diff with a separate staged diff, avoids counting
+# changes that cancel out across commits on the branch (e.g. a Dockerfile edit
+# later reverted back to the base copy).
 changed_since_base() {
-    {
-        git diff --name-only "${BASE}" HEAD -- "$@" 2>/dev/null || true
-        git diff --name-only --cached -- "$@" || true
-    } | sed '/^$/d'
+    git diff --name-only --cached "${BASE}" -- "$@" 2>/dev/null | sed '/^$/d'
 }
 
 if [[ ! -f "${VERSION_FILE_FULL}" ]]; then
@@ -91,30 +108,65 @@ version_at_base() {
     fi
 }
 
-# minor_bumped <base_version> <now_version> — true if major or minor grew.
+# version_gt <base_version> <now_version> — true if <now_version> is a
+# well-formed vMAJOR.MINOR.PATCH that is numerically, strictly higher than
+# <base_version>. A malformed <now_version>, an unchanged version, or a
+# downgrade (e.g. v0.5.8 -> v0.5.7) all return false.
+version_gt() {
+    [[ "$2" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 1
+    local bmaj bmin bpat nmaj nmin npat
+    # shellcheck disable=SC2310,SC2312
+    read -r bmaj bmin bpat <<<"$(version_tuple "$1" || true)"
+    # shellcheck disable=SC2310,SC2312
+    read -r nmaj nmin npat <<<"$(version_tuple "$2" || true)"
+    if ((nmaj != bmaj)); then
+        ((nmaj > bmaj))
+        return
+    fi
+    if ((nmin != bmin)); then
+        ((nmin > bmin))
+        return
+    fi
+    ((npat > bpat))
+}
+
+# minor_bumped <base_version> <now_version> — true if now_version is
+# well-formed and its major or minor component strictly grew (a patch-only
+# change does not satisfy an infra-triggered minor-bump requirement).
 minor_bumped() {
+    [[ "$2" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 1
     local bmaj bmin nmaj nmin
-    # shellcheck disable=SC2310
+    # shellcheck disable=SC2310,SC2312
     read -r bmaj bmin _ <<<"$(version_tuple "$1" || true)"
-    # shellcheck disable=SC2310
+    # shellcheck disable=SC2310,SC2312
     read -r nmaj nmin _ <<<"$(version_tuple "$2" || true)"
-    [[ "${nmaj}" -gt "${bmaj}" ]] || { [[ "${nmaj}" -eq "${bmaj}" ]] && [[ "${nmin}" -gt "${bmin}" ]]; }
+    ((nmaj > bmaj)) || { ((nmaj == bmaj)) && ((nmin > bmin)); }
 }
 
-# patch_bumped <base_version> <now_version> — true if the version changed at all
-# (a minor/major bump also satisfies a patch requirement).
+# patch_bumped <base_version> <now_version> — true if now_version is a valid,
+# strictly higher version than base_version (a minor/major bump also
+# satisfies a patch requirement).
 patch_bumped() {
-    [[ "$1" != "$2" ]]
+    version_gt "$1" "$2"
 }
 
-# bump_version <file> <minor|patch> — rewrites <file> with the bumped version.
+# bump_version <file> <base_version> <minor|patch> — rewrites <file>,
+# incrementing from whichever of its current value or <base_version> is
+# higher. Bumping from the current value alone can take multiple pushes (or
+# never succeed, if its major version is lower) to catch up when this
+# branch's file lags behind base, e.g. after a rebase.
 bump_version() {
-    local file="$1" part="$2" current major minor patch
+    local file="$1" base_version="$2" part="$3" current major minor patch
     current=$(tr -d '[:space:]' <"${file}")
     if [[ ! "${current}" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
         echo "❌ Unexpected version format in ${file}: '${current}' (expected vMAJOR.MINOR.PATCH)"
         exit 1
     fi
+    # shellcheck disable=SC2310
+    if version_gt "${current}" "${base_version}" 2>/dev/null; then
+        current="${base_version}"
+    fi
+    [[ "${current}" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]
     major="${BASH_REMATCH[1]}"
     minor="${BASH_REMATCH[2]}"
     patch="${BASH_REMATCH[3]}"
@@ -138,19 +190,19 @@ if [[ -n "${CHANGED_INFRA}" ]]; then
     # infra change -> minor bump on BOTH files (takes precedence over a tests/ bump)
     # shellcheck disable=SC2310
     if ! minor_bumped "${full_base_version}" "${full_now_version}"; then
-        bump_version "${VERSION_FILE_FULL}" minor
+        bump_version "${VERSION_FILE_FULL}" "${full_base_version}" minor
         bumped=1
     fi
     # shellcheck disable=SC2310
     if ! minor_bumped "${ci_base_version}" "${ci_now_version}"; then
-        bump_version "${VERSION_FILE_CI}" minor
+        bump_version "${VERSION_FILE_CI}" "${ci_base_version}" minor
         bumped=1
     fi
 elif [[ -n "${CHANGED_TESTS}" ]]; then
     # tests change -> patch bump on full only
     # shellcheck disable=SC2310
     if ! patch_bumped "${full_base_version}" "${full_now_version}"; then
-        bump_version "${VERSION_FILE_FULL}" patch
+        bump_version "${VERSION_FILE_FULL}" "${full_base_version}" patch
         bumped=1
     fi
 fi

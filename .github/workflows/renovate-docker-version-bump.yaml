@@ -59,7 +59,17 @@ jobs:
         with:
           # check out the branch (not the detached head SHA) so the bump can be pushed back
           ref: ${{ github.event.pull_request.head.ref }}
-          token: ${{ steps.code_writer_token.outputs.token }}
+          # full history: check-version.sh resolves the merge base via
+          # DOCKER_VERSION_BASE_SHA below, which must already be present
+          # locally — the event-based dynamic depth only covers this PR's own
+          # commits, not the history back to where it forked from master.
+          fetch-depth: "0"
+          # No write token here: docker/infra/check-version.sh below runs
+          # PR-controlled code (it comes from the PR branch itself), and the
+          # 'renovate[bot], not a fork' guard above only checks who opened the
+          # PR, not every commit since. Minting it here would leave it
+          # available in git config while that script runs. The push step
+          # authenticates its own remote instead, right before pushing.
 
       - name: Bump docker/infra version files
         id: bump
@@ -67,9 +77,20 @@ jobs:
           # see the 'check-infra-version' pre-commit hook
           DOCKER_VERSION_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |-
-          # the script exits 1 after it bumped the version file(s); that is the expected outcome here
-          docker/infra/check-version.sh || true
+          # the script exits 1 after it bumped the version file(s); that is
+          # the expected outcome here — but it also exits 1 on a genuine
+          # error (bad base, malformed version file). Only treat it as a
+          # successful bump if it actually produced one; otherwise fail the
+          # job instead of silently reporting changed=false.
+          set +e
+          docker/infra/check-version.sh
+          bump_exit=$?
+          set -e
           if git diff --quiet -- docker/infra/ci/.version docker/infra/full/.version; then
+            if [[ "${bump_exit}" -ne 0 ]]; then
+              echo "::error::check-version.sh failed (exit ${bump_exit}) without producing a version bump"
+              exit 1
+            fi
             echo "changed=false" >>"${GITHUB_OUTPUT}"
           else
             git diff -- docker/infra/ci/.version docker/infra/full/.version
@@ -80,9 +101,12 @@ jobs:
         if: steps.bump.outputs.changed == 'true'
         env:
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          GH_TOKEN: ${{ steps.code_writer_token.outputs.token }}
         run: |-
           git config user.name "ik-code-writer[bot]"
           git config user.email "316342586+ik-code-writer[bot]@users.noreply.github.com"
           git add docker/infra/ci/.version docker/infra/full/.version
           git commit -m "chore: bump docker/infra image versions"
-          git push origin "HEAD:${HEAD_REF}"
+          # authenticate only this push, rather than persisting the write
+          # token into git config for the whole job
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" "HEAD:${HEAD_REF}"
