@@ -58,19 +58,13 @@
     // rode along with a gomega/ginkgo/jwx go.mod update, and the newer
     // errchkjson linter version then failed CI for unrelated pre-existing
     // test code, failing the whole mixed PR.
-    {
-      // This repo's docker/infra and docker/local Dockerfiles aren't matched
-      // by the shared ci-configs rule's 'docker/Dockerfile' literal path, so
-      // their base-image bumps (e.g. golang:*-alpine) fell through to the
-      // shared 'all-minor-patch' group instead - fold them into ci-configs
-      // here, since they bump the CI build/test toolchain image, not an
-      // application dependency.
-      matchFileNames: [
-        'docker/infra/Dockerfile',
-        'docker/local/*.Dockerfile',
-      ],
-      groupName: 'ci-configs',
-    },
+    //
+    // This repo's own docker/infra and docker/local Dockerfiles used to fall
+    // through the same 'ci-configs' rule too (its 'docker/Dockerfile' entry
+    // was a literal path, not a glob, so it only matched a Dockerfile at
+    // the repo root). Fixed at the source instead of with a per-repo
+    // override here: see indykite/.github and indykite/ops-common's
+    // renovate.json5, now matching '**/Dockerfile' and '**/*.Dockerfile'.
   ],
   postUpdateOptions: [
     'gomodTidy',
