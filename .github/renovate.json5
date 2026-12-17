@@ -47,13 +47,29 @@
         'SemVer Patch',
       ],
     },
+    // Deliberately NOT re-declaring the shared preset's 'all non-major
+    // dependencies'/'all-minor-patch' grouping rule here: packageRules from
+    // extends are evaluated first, so a local rule matching every
+    // minor/patch dep would be the last match and clobber the shared
+    // 'ci-configs' rule's file-scoped grouping below it in the extended
+    // config, pulling CI-only bumps (golangci-lint, pre-commit hooks, GH
+    // Actions) back into the same PR as go.mod/go.sum dependency bumps. That
+    // is exactly what happened in PR #426: a golangci-lint 2.15->2.16 bump
+    // rode along with a gomega/ginkgo/jwx go.mod update, and the newer
+    // errchkjson linter version then failed CI for unrelated pre-existing
+    // test code, failing the whole mixed PR.
     {
-      matchUpdateTypes: [
-        'minor',
-        'patch',
+      // This repo's docker/infra and docker/local Dockerfiles aren't matched
+      // by the shared ci-configs rule's 'docker/Dockerfile' literal path, so
+      // their base-image bumps (e.g. golang:*-alpine) fell through to the
+      // shared 'all-minor-patch' group instead - fold them into ci-configs
+      // here, since they bump the CI build/test toolchain image, not an
+      // application dependency.
+      matchFileNames: [
+        'docker/infra/Dockerfile',
+        'docker/local/*.Dockerfile',
       ],
-      groupName: 'all non-major dependencies',
-      groupSlug: 'all-minor-patch',
+      groupName: 'ci-configs',
     },
   ],
   postUpdateOptions: [

@@ -70,6 +70,16 @@ jobs:
           # PR, not every commit since. Minting it here would leave it
           # available in git config while that script runs. The push step
           # authenticates its own remote instead, right before pushing.
+          #
+          # persist-credentials: false matters beyond that: this action
+          # defaults to persisting the job's default GITHUB_TOKEN (read-only
+          # per this workflow's top-level 'permissions:') as a git
+          # http.extraheader. That header applies to every request to this
+          # URL regardless of credentials embedded in the remote URL, so it
+          # silently overrides the ik-code-writer token the push step passes
+          # explicitly — the push then authenticates as github-actions[bot]
+          # and gets a 403 instead of using the write-scoped app token.
+          persist-credentials: "false"
 
       - name: Bump docker/infra version files
         id: bump
