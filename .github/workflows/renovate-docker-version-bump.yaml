@@ -1,0 +1,112 @@
+---
+name: Renovate docker/infra version bump
+
+# Renovate (Mend-hosted app) cannot run 'postUpgradeTasks', so its PRs touching
+# docker/infra/ or tests/ never bump docker/infra/{ci,full}/.version and fail
+# the 'check-infra-version' pre-commit check. This workflow runs the same bump
+# script on Renovate PRs and pushes the result back to the PR branch.
+#
+# Both paths are listed as triggers because check-version.sh bumps on either:
+# docker/infra/ changes minor-bump both version files, tests/ changes
+# patch-bump 'full' only. Scoping this to only one of them leaves the other
+# permanently failing with no way to self-heal, since Renovate can't push the
+# fix itself (see jarvis-integration-test#682, which hit exactly this gap).
+#
+# The push uses the ik-code-writer app token (not GITHUB_TOKEN) so that the new
+# commit triggers the PR checks again. ik-code-writer[bot] is listed in
+# 'gitIgnoredAuthors' in .github/renovate.json5 so Renovate keeps managing the
+# branch (rebasing / updating) despite the extra commit.
+#
+# Mirrors the fix already shipped in jarvis-integration-test (#649).
+
+on: # yamllint disable-line rule:truthy
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches:
+      - master
+    paths:
+      - "docker/infra/**"
+      - "tests/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  bump-version:
+    # only Renovate PRs from this repo; pushes by ik-code-writer[bot] re-trigger
+    # this workflow but the script is then a no-op
+    if: >-
+      github.event.pull_request.user.login == 'renovate[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Mint ik-code-writer installation token
+        id: code_writer_token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0 - https://github.com/actions/create-github-app-token/releases
+        with:
+          client-id: ${{ vars.IK_CODE_WRITER_CLIENT_ID }}
+          private-key: ${{ secrets.IK_CODE_WRITER_PEM }}
+          owner: indykite
+          repositories: terraform-provider-indykite
+
+      - name: actions/git-checkout
+        uses: indykite/.github/.github/actions/git-checkout@master # actions/checkout with dynamic fetch-depth resolution
+        with:
+          # check out the branch (not the detached head SHA) so the bump can be pushed back
+          ref: ${{ github.event.pull_request.head.ref }}
+          # full history: check-version.sh resolves the merge base via
+          # DOCKER_VERSION_BASE_SHA below, which must already be present
+          # locally — the event-based dynamic depth only covers this PR's own
+          # commits, not the history back to where it forked from master.
+          fetch-depth: "0"
+          # No write token here: docker/infra/check-version.sh below runs
+          # PR-controlled code (it comes from the PR branch itself), and the
+          # 'renovate[bot], not a fork' guard above only checks who opened the
+          # PR, not every commit since. Minting it here would leave it
+          # available in git config while that script runs. The push step
+          # authenticates its own remote instead, right before pushing.
+
+      - name: Bump docker/infra version files
+        id: bump
+        env:
+          # see the 'check-infra-version' pre-commit hook
+          DOCKER_VERSION_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |-
+          # the script exits 1 after it bumped the version file(s); that is
+          # the expected outcome here — but it also exits 1 on a genuine
+          # error (bad base, malformed version file). Only treat it as a
+          # successful bump if it actually produced one; otherwise fail the
+          # job instead of silently reporting changed=false.
+          set +e
+          docker/infra/check-version.sh
+          bump_exit=$?
+          set -e
+          if git diff --quiet -- docker/infra/ci/.version docker/infra/full/.version; then
+            if [[ "${bump_exit}" -ne 0 ]]; then
+              echo "::error::check-version.sh failed (exit ${bump_exit}) without producing a version bump"
+              exit 1
+            fi
+            echo "changed=false" >>"${GITHUB_OUTPUT}"
+          else
+            git diff -- docker/infra/ci/.version docker/infra/full/.version
+            echo "changed=true" >>"${GITHUB_OUTPUT}"
+          fi
+
+      - name: Commit and push version bump
+        if: steps.bump.outputs.changed == 'true'
+        env:
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          GH_TOKEN: ${{ steps.code_writer_token.outputs.token }}
+        run: |-
+          git config user.name "ik-code-writer[bot]"
+          git config user.email "316342586+ik-code-writer[bot]@users.noreply.github.com"
+          git add docker/infra/ci/.version docker/infra/full/.version
+          git commit -m "chore: bump docker/infra image versions"
+          # authenticate only this push, rather than persisting the write
+          # token into git config for the whole job
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" "HEAD:${HEAD_REF}"

@@ -3,6 +3,11 @@
   extends: [
     'github>indykite/.github//.github/renovate.json5',
   ],
+  // Commits pushed by .github/workflows/renovate-docker-version-bump.yaml (docker/infra .version bumps);
+  // without this Renovate treats its PR branches as manually edited and stops updating them
+  gitIgnoredAuthors: [
+    '316342586+ik-code-writer[bot]@users.noreply.github.com',
+  ],
   draftPR: true,
   dependencyDashboard: {
     footer: "@indykite/be-team, @indykite/ops, here's your overview of Renovate-managed dependencies",
