@@ -66,7 +66,7 @@ repos:
   #
   # Renovate
   - repo: https://github.com/renovatebot/pre-commit-hooks # ci:ignore:OK to validate locally only, otherwise it adds 850MB+ to unpacked cache
-    rev: "45.14.1" # frozen: 44.139.0
+    rev: "45.40.2" # frozen: 44.139.0
     hooks:
       - id: renovate-config-validator
         args: [--strict]
@@ -233,7 +233,7 @@ repos:
         pass_filenames: false
 
   - repo: https://github.com/hadolint/hadolint # language: system
-    rev: 2eece55955ced00200be9729e9728cb7dacca505 # frozen: v2.15.1
+    rev: 362774a60f0f9bec4aabb7c6c367a7c40630ee00 # frozen: v2.16.1
     hooks:
       - id: hadolint
         name: hadolint/dockerfile
@@ -241,7 +241,7 @@ repos:
   #
   # Terraform & Terragrunt
   - repo: https://github.com/antonbabenko/pre-commit-terraform
-    rev: b9e409b0fee34ee0eee7e6f6a407061f15032926 # frozen: v1.109.5
+    rev: 52c56ec8f239981bed34adb0ef9bfc07d80639df # frozen: v1.110.0
     hooks:
       # - id: tfupdate      # done via 'validate -upgrade' below
       - id: terraform_fmt
