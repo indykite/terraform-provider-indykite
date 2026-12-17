@@ -3,10 +3,29 @@ name: Tests/Lint
 on: # yamllint disable-line rule:truthy
   pull_request:
     types: [opened, synchronize, reopened]
+    # Skip for PRs that only touch CI config (e.g. Renovate's grouped "ci-configs" PRs).
+    # Deliberately keeps .golangci.yml out of this list: a change to the linter's own
+    # config should still be linted against. Mirrors indykite/.github's renovate.json5
+    # "ci-configs" packageRule's matchFileNames.
+    paths-ignore: &ci-config-paths
+      - .github/**
+      - .pre-commit-config.yaml
+      - .checkov.yaml
+      - .deepsource.toml
+      - .hadolint.yml
+      - .markdownlint.yaml
+      - .shellcheckrc
+      - .tfdocs-config.yaml
+      - .tflint.hcl
+      - .trivy*
+      - .yamlfmt.yml
+      - .yamllint.yml
+      - chart/**
   # Run on master too to save cache, which can be shared into PR too
   push:
     branches:
       - master
+    paths-ignore: *ci-config-paths
   # to have an ability to run the workflow manually
   workflow_dispatch: # yamllint disable-line rule:empty-values
 #

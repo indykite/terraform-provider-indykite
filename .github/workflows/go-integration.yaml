@@ -5,6 +5,25 @@ on: # yamllint disable-line rule:truthy
     types: [opened, synchronize, reopened, ready_for_review]
     branches:
       - master
+    # Skip for PRs that only touch CI config (e.g. Renovate's grouped "ci-configs" PRs) -
+    # they don't change Go code, so there's nothing for this suite to catch, and it saves
+    # spending real service-account credentials against the live test environment. Mirrors
+    # indykite/.github's renovate.json5 "ci-configs" packageRule's matchFileNames.
+    paths-ignore:
+      - .github/**
+      - .pre-commit-config.yaml
+      - .checkov.yaml
+      - .deepsource.toml
+      - .golangci.yml
+      - .hadolint.yml
+      - .markdownlint.yaml
+      - .shellcheckrc
+      - .tfdocs-config.yaml
+      - .tflint.hcl
+      - .trivy*
+      - .yamlfmt.yml
+      - .yamllint.yml
+      - chart/**
   # to have an ability to run the workflow manually
   workflow_dispatch: # yamllint disable-line rule:empty-values
 #

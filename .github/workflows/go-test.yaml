@@ -4,9 +4,28 @@ on: # yamllint disable-line rule:truthy
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     branches: ["dev", "develop", "main", "master"]
+    # Skip for PRs that only touch CI config (e.g. Renovate's grouped "ci-configs" PRs) -
+    # they don't change Go code, so there's nothing for the Go tests to catch. Mirrors
+    # indykite/.github's renovate.json5 "ci-configs" packageRule's matchFileNames.
+    paths-ignore: &ci-config-paths
+      - .github/**
+      - .pre-commit-config.yaml
+      - .checkov.yaml
+      - .deepsource.toml
+      - .golangci.yml
+      - .hadolint.yml
+      - .markdownlint.yaml
+      - .shellcheckrc
+      - .tfdocs-config.yaml
+      - .tflint.hcl
+      - .trivy*
+      - .yamlfmt.yml
+      - .yamllint.yml
+      - chart/**
   # Run on default branch for cache generation & to report coverage on master branch to Codecov
   push:
     branches: ["dev", "develop", "main", "master"]
+    paths-ignore: *ci-config-paths
   # to have an ability to run the workflow manually
   workflow_dispatch: # yamllint disable-line rule:empty-values
 #
