@@ -47,14 +47,24 @@
         'SemVer Patch',
       ],
     },
-    {
-      matchUpdateTypes: [
-        'minor',
-        'patch',
-      ],
-      groupName: 'all non-major dependencies',
-      groupSlug: 'all-minor-patch',
-    },
+    // Deliberately NOT re-declaring the shared preset's 'all non-major
+    // dependencies'/'all-minor-patch' grouping rule here: packageRules from
+    // extends are evaluated first, so a local rule matching every
+    // minor/patch dep would be the last match and clobber the shared
+    // 'ci-configs' rule's file-scoped grouping below it in the extended
+    // config, pulling CI-only bumps (golangci-lint, pre-commit hooks, GH
+    // Actions) back into the same PR as go.mod/go.sum dependency bumps. That
+    // is exactly what happened in PR #426: a golangci-lint 2.15->2.16 bump
+    // rode along with a gomega/ginkgo/jwx go.mod update, and the newer
+    // errchkjson linter version then failed CI for unrelated pre-existing
+    // test code, failing the whole mixed PR.
+    //
+    // This repo's own docker/infra and docker/local Dockerfiles used to fall
+    // through the same 'ci-configs' rule too (its 'docker/Dockerfile' entry
+    // was a literal path, not a glob, so it only matched a Dockerfile at
+    // the repo root). Fixed at the source instead of with a per-repo
+    // override here: see indykite/.github and indykite/ops-common's
+    // renovate.json5, now matching '**/Dockerfile' and '**/*.Dockerfile'.
   ],
   postUpdateOptions: [
     'gomodTidy',
