@@ -66,7 +66,7 @@ repos:
   #
   # Renovate
   - repo: https://github.com/renovatebot/pre-commit-hooks # ci:ignore:OK to validate locally only, otherwise it adds 850MB+ to unpacked cache
-    rev: "45.40.3" # frozen: 44.139.0
+    rev: "45.47.1" # frozen: 44.139.0
     hooks:
       - id: renovate-config-validator
         args: [--strict]
@@ -233,7 +233,7 @@ repos:
         pass_filenames: false
 
   - repo: https://github.com/hadolint/hadolint # language: system
-    rev: 362774a60f0f9bec4aabb7c6c367a7c40630ee00 # frozen: v2.16.1
+    rev: 705243a7125060530cad1a88f8b04c39934a8345 # frozen: v2.17.0
     hooks:
       - id: hadolint
         name: hadolint/dockerfile

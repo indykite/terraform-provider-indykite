@@ -47,7 +47,7 @@ jobs:
     steps:
       - name: Mint ik-code-writer installation token
         id: code_writer_token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0 - https://github.com/actions/create-github-app-token/releases
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0 - https://github.com/actions/create-github-app-token/releases
         with:
           client-id: ${{ vars.IK_CODE_WRITER_CLIENT_ID }}
           private-key: ${{ secrets.IK_CODE_WRITER_PEM }}
