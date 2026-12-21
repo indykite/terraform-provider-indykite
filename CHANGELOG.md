@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.52.1](https://github.com/indykite/terraform-provider-indykite/compare/v0.52.0...v0.52.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* tests for replication changes ([c8fa9c3](https://github.com/indykite/terraform-provider-indykite/commit/c8fa9c301937bcca181cfadc9109c0d03c38845d))
+
+
+### Miscellaneous Chores
+
+* **deps:** update ci-configs ([#431](https://github.com/indykite/terraform-provider-indykite/issues/431)) ([b99dee8](https://github.com/indykite/terraform-provider-indykite/commit/b99dee81ceb05ea6acffa0379996c48b89853f7e))
+* **deps:** update ci-configs ([#433](https://github.com/indykite/terraform-provider-indykite/issues/433)) ([b5d0061](https://github.com/indykite/terraform-provider-indykite/commit/b5d0061d094f56d0aa8a845e901f7e4601543f0c))
+* **deps:** update golang Docker tag to v1.27.5 ([#429](https://github.com/indykite/terraform-provider-indykite/issues/429)) ([4a25f54](https://github.com/indykite/terraform-provider-indykite/commit/4a25f544fec5eca27e0834d69403c6fee2275280))
+* **deps:** update module golang.org/x/net to v0.64.0 [SECURITY] ([f1cf647](https://github.com/indykite/terraform-provider-indykite/commit/f1cf647af32b81fd24bbf6b34ac1ab2600199e33))
+* **deps:** update pre-commit hook renovatebot/pre-commit-hooks to v45 ([#427](https://github.com/indykite/terraform-provider-indykite/issues/427)) ([e21dec8](https://github.com/indykite/terraform-provider-indykite/commit/e21dec86c29a9aad6cf1d95b247d33024f1a6348))
+
 ## [0.52.0](https://github.com/indykite/terraform-provider-indykite/compare/v0.51.1...v0.52.0) (2026-12-02)
 
 
